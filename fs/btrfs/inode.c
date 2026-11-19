@@ -977,7 +977,7 @@ again:
 
 mark_incompressible:
 	if (!btrfs_test_opt(fs_info, FORCE_COMPRESS) && !inode->prop_compress)
-		inode->flags |= BTRFS_INODE_NOCOMPRESS;
+		btrfs_inode_change_flags(inode, BTRFS_INODE_NOCOMPRESS, 0);
 cleanup_and_bail_uncompressed:
 	ret = add_async_extent(async_chunk, start, end - start + 1, NULL);
 	BUG_ON(ret);

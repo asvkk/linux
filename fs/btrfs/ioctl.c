@@ -288,7 +288,9 @@ int btrfs_fileattr_set(const struct mnt_idmap *idmap,
 	unsigned int fsflags, old_fsflags;
 	int ret;
 	const char *comp = NULL;
+	u32 old_flags;
 	u32 inode_flags;
+	u32 changed;
 	bool prop_set = false;
 
 	if (btrfs_root_readonly(root))
@@ -322,7 +324,8 @@ int btrfs_fileattr_set(const struct mnt_idmap *idmap,
 	if (ret)
 		goto out;
 
-	inode_flags = inode->flags;
+	old_flags = READ_ONCE(inode->flags);
+	inode_flags = old_flags;
 	if (fsflags & FS_SYNC_FL)
 		inode_flags |= BTRFS_INODE_SYNC;
 	else
@@ -472,7 +475,15 @@ int btrfs_fileattr_set(const struct mnt_idmap *idmap,
 	}
 
 update_flags:
-	inode->flags = inode_flags;
+	/*
+	 * Only apply the bits we changed relative to old_flags.  inode->flags
+	 * may have been modified since we sampled it, e.g. by
+	 * compress_file_range() setting BTRFS_INODE_NOCOMPRESS from writeback,
+	 * and writing back our whole local copy would silently undo that.
+	 */
+	changed = inode_flags ^ old_flags;
+	btrfs_inode_change_flags(inode, inode_flags & changed,
+				 ~inode_flags & changed);
 	btrfs_update_inode_mapping_flags(inode);
 	btrfs_sync_inode_flags_to_i_flags(inode);
 	inode_inc_iversion(&inode->vfs_inode);

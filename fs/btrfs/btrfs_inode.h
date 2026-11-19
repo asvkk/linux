@@ -323,7 +323,12 @@ struct btrfs_inode {
 		u64 ref_root_id;
 	};
 
-	/* Backwards incompatible flags, lower half of inode_item::flags  */
+	/*
+	 * Backwards incompatible flags, lower half of inode_item::flags.
+	 *
+	 * Once the inode is visible, read-modify-write updates must go through
+	 * btrfs_inode_change_flags()
+	 */
 	u32 flags;
 	/* Read-only compatibility flags, upper half of inode_item::flags */
 	u32 ro_flags;
@@ -387,6 +392,26 @@ static inline void btrfs_get_inode_key(const struct btrfs_inode *inode,
 	key->objectid = btrfs_ino(inode);
 	key->type = BTRFS_INODE_ITEM_KEY;
 	key->offset = 0;
+}
+
+/*
+ * Set and clear bits in inode->flags as one atomic update.
+ *
+ * inode->flags is modified at runtime from contexts that do not share a common
+ * lock: ioctls and property handlers run with the VFS inode lock held, while
+ * compress_file_range() sets BTRFS_INODE_NOCOMPRESS from a writeback worker
+ * that cannot take it.  Doing the read-modify-write under inode->lock makes
+ * sure that an update from one context never overwrites a concurrent update
+ * from another.  Readers that only test a bit may keep reading inode->flags
+ * locklessly.
+ */
+static inline void btrfs_inode_change_flags(struct btrfs_inode *inode,
+					    u32 set, u32 clear)
+{
+	spin_lock(&inode->lock);
+	/* Pairs with lockless readers of inode->flags. */
+	WRITE_ONCE(inode->flags, (inode->flags & ~clear) | set);
+	spin_unlock(&inode->lock);
 }
 
 static inline void btrfs_set_inode_number(struct btrfs_inode *inode, u64 ino)
