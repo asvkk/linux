@@ -334,8 +334,8 @@ static int prop_compression_apply(struct btrfs_inode *inode, const char *value,
 
 	/* Reset to defaults */
 	if (len == 0) {
-		inode->flags &= ~BTRFS_INODE_COMPRESS;
-		inode->flags &= ~BTRFS_INODE_NOCOMPRESS;
+		btrfs_inode_change_flags(inode, 0, BTRFS_INODE_COMPRESS |
+						 BTRFS_INODE_NOCOMPRESS);
 		inode->prop_compress = BTRFS_COMPRESS_NONE;
 		return 0;
 	}
@@ -343,8 +343,8 @@ static int prop_compression_apply(struct btrfs_inode *inode, const char *value,
 	/* Set NOCOMPRESS flag */
 	if ((len == 2 && strncmp("no", value, 2) == 0) ||
 	    (len == 4 && strncmp("none", value, 4) == 0)) {
-		inode->flags |= BTRFS_INODE_NOCOMPRESS;
-		inode->flags &= ~BTRFS_INODE_COMPRESS;
+		btrfs_inode_change_flags(inode, BTRFS_INODE_NOCOMPRESS,
+					 BTRFS_INODE_COMPRESS);
 		inode->prop_compress = BTRFS_COMPRESS_NONE;
 
 		return 0;
@@ -362,8 +362,8 @@ static int prop_compression_apply(struct btrfs_inode *inode, const char *value,
 		return -EINVAL;
 	}
 
-	inode->flags &= ~BTRFS_INODE_NOCOMPRESS;
-	inode->flags |= BTRFS_INODE_COMPRESS;
+	btrfs_inode_change_flags(inode, BTRFS_INODE_COMPRESS,
+				 BTRFS_INODE_NOCOMPRESS);
 	inode->prop_compress = type;
 
 	return 0;

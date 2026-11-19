@@ -9271,7 +9271,7 @@ next:
 		inode_inc_iversion(inode);
 		if (update_times)
 			inode_set_ctime_current(inode);
-		BTRFS_I(inode)->flags |= BTRFS_INODE_PREALLOC;
+		btrfs_inode_change_flags(BTRFS_I(inode), BTRFS_INODE_PREALLOC, 0);
 		if (!(mode & FALLOC_FL_KEEP_SIZE) &&
 		    (actual_len > inode->i_size) &&
 		    (cur_offset > inode->i_size)) {
