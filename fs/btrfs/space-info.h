@@ -245,10 +245,17 @@ struct btrfs_space_info {
 
 	/*
 	 * Bytes freed since periodic_reclaim_ready was last cleared, other
-	 * than from block groups with BLOCK_GROUP_FLAG_RELOCATING set.
+	 * than those consumed by reloc_debit_bytes.
 	 * Periodic reclaim can try again when this exceeds one chunk's worth.
 	 */
 	u64 reclaimable_bytes;
+
+	/*
+	 * Bytes relocation is expected to free: what it moves out of the
+	 * source block group, and on failure the copies it drops. Frees
+	 * consume this before they count in reclaimable_bytes.
+	 */
+	u64 reloc_debit_bytes;
 };
 
 static inline bool btrfs_mixed_space_info(const struct btrfs_space_info *space_info)
@@ -329,6 +336,8 @@ u64 btrfs_account_ro_block_groups_free_space(struct btrfs_space_info *sinfo);
 
 void btrfs_space_info_update_reclaimable(struct btrfs_space_info *space_info, u64 bytes);
 void btrfs_set_periodic_reclaim_ready(struct btrfs_space_info *space_info, bool ready);
+void btrfs_space_info_add_reloc_debit(struct btrfs_space_info *space_info, u64 bytes);
+void btrfs_space_info_sub_reloc_debit(struct btrfs_space_info *space_info, u64 bytes);
 int btrfs_calc_reclaim_threshold(const struct btrfs_space_info *space_info);
 void btrfs_reclaim_sweep(const struct btrfs_fs_info *fs_info);
 void btrfs_return_free_space(struct btrfs_space_info *space_info, u64 len);

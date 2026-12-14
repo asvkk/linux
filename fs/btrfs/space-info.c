@@ -2177,12 +2177,29 @@ again:
 void btrfs_space_info_update_reclaimable(struct btrfs_space_info *space_info, u64 bytes)
 {
 	u64 chunk_sz = calc_effective_data_chunk_size(space_info->fs_info);
+	u64 freed_by_reloc;
 
 	lockdep_assert_held(&space_info->lock);
-	space_info->reclaimable_bytes += bytes;
+	freed_by_reloc = min(bytes, space_info->reloc_debit_bytes);
+	space_info->reloc_debit_bytes -= freed_by_reloc;
+	space_info->reclaimable_bytes += bytes - freed_by_reloc;
 
 	if (space_info->reclaimable_bytes >= chunk_sz)
 		btrfs_set_periodic_reclaim_ready(space_info, true);
+}
+
+void btrfs_space_info_add_reloc_debit(struct btrfs_space_info *space_info, u64 bytes)
+{
+	spin_lock(&space_info->lock);
+	space_info->reloc_debit_bytes += bytes;
+	spin_unlock(&space_info->lock);
+}
+
+void btrfs_space_info_sub_reloc_debit(struct btrfs_space_info *space_info, u64 bytes)
+{
+	spin_lock(&space_info->lock);
+	space_info->reloc_debit_bytes -= min(bytes, space_info->reloc_debit_bytes);
+	spin_unlock(&space_info->lock);
 }
 
 void btrfs_set_periodic_reclaim_ready(struct btrfs_space_info *space_info, bool ready)

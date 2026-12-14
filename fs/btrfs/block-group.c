@@ -3599,8 +3599,7 @@ int btrfs_update_block_group(struct btrfs_trans_handle *trans,
 		space_info->disk_used -= num_bytes * factor;
 		if (!READ_ONCE(space_info->periodic_reclaim))
 			reclaim = should_reclaim_block_group(cache, num_bytes);
-		else if (!test_bit(BLOCK_GROUP_FLAG_RELOCATING, &cache->runtime_flags))
-			btrfs_space_info_update_reclaimable(space_info, num_bytes);
+		btrfs_space_info_update_reclaimable(space_info, num_bytes);
 
 		spin_unlock(&cache->lock);
 		spin_unlock(&space_info->lock);

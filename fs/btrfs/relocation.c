@@ -3901,6 +3901,57 @@ out:
 	return &inode->vfs_inode;
 }
 
+static u64 block_group_allocated(struct btrfs_block_group *bg)
+{
+	u64 ret;
+
+	spin_lock(&bg->lock);
+	ret = bg->used + bg->reserved;
+	spin_unlock(&bg->lock);
+	return ret;
+}
+
+/*
+ * How much of the @charged debit this relocation will not consume. Every data
+ * byte copied is freed exactly once: from the block group on success, or as
+ * the dropped copy on failure.
+ *
+ * On zoned filesystems data relocation writes its copies to the dedicated
+ * data relocation sub-group, so dropping them on failure frees nothing from
+ * the block group's space_info and must not be expected to pay the debit.
+ */
+static u64 reloc_debit_refund(struct reloc_control *rc, u64 charged, int reloc_ret)
+{
+	struct btrfs_block_group *bg = rc->block_group;
+	const bool has_tree_blocks = bg->flags & (BTRFS_BLOCK_GROUP_METADATA |
+						  BTRFS_BLOCK_GROUP_SYSTEM);
+	const bool copies_in_sub_group = btrfs_is_zoned(bg->fs_info) &&
+					 (bg->flags & BTRFS_BLOCK_GROUP_DATA);
+	u64 copied = 0;
+	u64 dropped_copies = 0;
+	u64 freed;
+
+	if (rc->data_inode)
+		copied = inode_get_bytes(rc->data_inode);
+	if (reloc_ret && !copies_in_sub_group)
+		dropped_copies = copied;
+
+	if (has_tree_blocks) {
+		u64 still_allocated = min(charged, block_group_allocated(bg));
+		u64 moved_out = charged - still_allocated;
+
+		freed = moved_out + dropped_copies;
+	} else if (reloc_ret) {
+		freed = dropped_copies;
+	} else {
+		freed = copied;
+	}
+
+	if (freed >= charged)
+		return 0;
+	return charged - freed;
+}
+
 /*
  * Mark start of chunk relocation that is cancellable. Check if the cancellation
  * has been requested meanwhile and don't start in that case.
@@ -5454,6 +5505,7 @@ int btrfs_relocate_block_group(struct btrfs_fs_info *fs_info, u64 group_start,
 	struct reloc_control *rc;
 	struct inode *inode;
 	struct btrfs_path *path = NULL;
+	u64 debit = 0;
 	int ret;
 	bool bg_is_ro = false;
 
@@ -5515,7 +5567,6 @@ int btrfs_relocate_block_group(struct btrfs_fs_info *fs_info, u64 group_start,
 	if (ret)
 		goto out;
 	bg_is_ro = true;
-	set_bit(BLOCK_GROUP_FLAG_RELOCATING, &rc->block_group->runtime_flags);
 
 	path = btrfs_alloc_path();
 	if (!path) {
@@ -5572,14 +5623,17 @@ int btrfs_relocate_block_group(struct btrfs_fs_info *fs_info, u64 group_start,
 
 		btrfs_delete_unused_bgs(fs_info);
 	} else {
+		debit = block_group_allocated(bg);
+		btrfs_space_info_add_reloc_debit(bg->space_info, debit);
 		ret = do_nonremap_reloc(fs_info, verbose, rc);
 	}
 
 out:
-	if (bg_is_ro)
-		clear_bit(BLOCK_GROUP_FLAG_RELOCATING, &rc->block_group->runtime_flags);
 	if (ret && bg_is_ro)
 		btrfs_dec_block_group_ro(rc->block_group);
+	if (debit)
+		btrfs_space_info_sub_reloc_debit(bg->space_info,
+						 reloc_debit_refund(rc, debit, ret));
 	if (!btrfs_fs_incompat(fs_info, REMAP_TREE))
 		iput(rc->data_inode);
 	btrfs_free_path(path);
